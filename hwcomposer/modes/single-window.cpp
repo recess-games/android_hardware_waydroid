@@ -83,20 +83,20 @@ int single_window_mode_base::cleanup_stale_windows(waydroid_hwc_composer_device_
          * context is the Activity itself; games that draw through a wrapped context, plain
          * View apps and dialogs carry no TID. The window shows SF's whole composite anyway,
          * so give it to the task WMS reports as focused (windowsMutex is held). */
-        for (auto const& [tid, task] : pdev->display->tasks) {
-            if (!task.focused)
-                continue;
-            if (!task.appID.empty() && !task.closing
-                    && !is_blacklisted(pdev, task.appID, task.component)) {
-                target_layer_tid = tid;
-                target_layer_aid = task.appID;
-            }
-            break;
+        if (auto const *entry = focused_app_task(pdev)) {
+            target_layer_tid = entry->first;
+            target_layer_aid = entry->second.appID;
         }
     }
 
     // Close leftover window from full-ui mode
     pdev->display->windows.erase("Waydroid");
+
+    /* Recess: one window per app. Some games start in one task and play in
+     * another (Mobile Legends): the window goes with them, where a second one
+     * would leave the first behind, frozen. */
+    if (should_show() && pdev->display->windows.find(target_layer_tid) == pdev->display->windows.end())
+        pdev->display->windows.move_to_task(target_layer_aid, target_layer_tid);
 
     // Snapshot non-active windows
     if (should_show()) {

@@ -91,4 +91,7 @@ struct waydroid_hwc_composer_device_1 : hwc_composer_device_1_t {
 
 int apply_hwc_layer_to_window(waydroid_hwc_composer_device_1 *pdev, hwc_layer_1 *hwc_layer, size_t hwc_layer_index, window *window);
 bool is_blacklisted(struct waydroid_hwc_composer_device_1* pdev, const std::string &app_id, const std::string &component);
+/* Recess: the entry in display->tasks of the task WMS reports as focused, if it may have a
+ * window (not the launcher, not being closed); else nullptr. Caller holds windowsMutex. */
+const std::pair<const std::string, task_info> *focused_app_task(struct waydroid_hwc_composer_device_1* pdev);
 void close_windows_for_dead_tasks(struct waydroid_hwc_composer_device_1* pdev);

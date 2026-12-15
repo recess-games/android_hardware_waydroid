@@ -345,6 +345,14 @@ struct window {
 
     std::string appID;
     std::string taskID;
+    /* Recess: taskID changes when a window moves to another task of its app
+     * (open_windows::move_to_task), always with windowsMutex held. Code that
+     * doesn't hold that mutex reads it through task(). Innermost lock. */
+    mutable std::mutex task_mutex;
+    std::string task() const {
+        std::scoped_lock lock(task_mutex);
+        return taskID;
+    }
 
     std::atomic<bool> configured;
 
@@ -519,6 +527,10 @@ class open_windows {
 
     window *add(waydroid_hwc_composer_device_1 *pdev, const std::string& key, const std::string& aid, const std::string& tid, hwc_color_t color = {0, 0, 0, 255});
     void add(const std::string& key, std::unique_ptr<window> window);
+    /* Recess: the window of another task of app `aid`, now task `tid`'s: same
+     * toplevel, so the host sees no window close or open. nullptr if the app
+     * has none. Caller holds windowsMutex. */
+    window *move_to_task(const std::string& aid, const std::string& tid);
     /* Remove the window but hand it back alive, for a caller that must
      * destroy it later and elsewhere (see dying_task_conn). */
     mapped_type extract(const key_type& key);

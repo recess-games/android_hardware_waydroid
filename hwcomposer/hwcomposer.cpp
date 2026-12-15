@@ -735,6 +735,18 @@ static void maybe_dump_hal_state(waydroid_hwc_composer_device_1 *pdev, hwc_displ
     ALOGI("=== END HAL STATE DUMP ===");
 }
 
+const std::pair<const std::string, task_info> *focused_app_task(waydroid_hwc_composer_device_1 *pdev) {
+    for (auto const& entry : pdev->display->tasks) {
+        auto const& task = entry.second;
+        if (!task.focused)
+            continue;
+        if (task.appID.empty() || task.closing || is_blacklisted(pdev, task.appID, task.component))
+            return nullptr;
+        return &entry;
+    }
+    return nullptr;
+}
+
 /* Whether this frame contains anything we would map a window for. */
 static bool frame_has_content(waydroid_hwc_composer_device_1 *pdev, hwc_display_contents_1_t *contents) {
     std::string active_apps = property_get_string("waydroid.active_apps", "none");
@@ -745,16 +757,20 @@ static bool frame_has_content(waydroid_hwc_composer_device_1 *pdev, hwc_display_
 
     split_layer_names_helper layer_infos;
     layer_infos.setup(pdev, contents->hwLayers, contents->numHwLayers);
+    bool tagged = false;
     for (const auto &layer_info : layer_infos.container()) {
         if (layer_info.type != LayerSplitType::TID)
             continue;
+        tagged = true;
         if (pdev->display->task_closing(layer_info.tid))
             continue;
         if (is_blacklisted(pdev, layer_info.aid, layer_info.component))
             continue;
         return true;
     }
-    return false;
+    /* Recess: single-window mode gives a frame with no tagged layer to the focused task, so
+     * such an app is content too: without this it never reconnects for one. */
+    return !tagged && !pdev->multi_windows && focused_app_task(pdev) != nullptr;
 }
 
 static int hwc_set(struct hwc_composer_device_1* dev,size_t numDisplays,

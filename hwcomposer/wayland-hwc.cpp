@@ -540,9 +540,10 @@ window_owns_display_geometry(struct window *window)
     /* Per-task connections: geometry belongs to ctl, as before. */
     if (!window->conn->is_ctl)
         return false;
-    if (window->taskID == "none")
+    const std::string task_id = window->task();
+    if (task_id == "none")
         return false;
-    if (window->taskID == "0")
+    if (task_id == "0")
         return true;
     /* Full UI and single-window mode: the one card is the display, whether or
      * not the host has focused it. */
@@ -611,11 +612,12 @@ xdg_toplevel_handle_configure(void *data, struct xdg_toplevel *,
             force_screen_wakeup(display);
     }
 
+    const std::string task_id = window->task();
     if (is_activated && !window->activated && display->task != nullptr
-        && window->taskID != "none" && window->taskID != "0") {
+        && task_id != "none" && task_id != "0") {
         ALOGI("ACTIVATED edge for %s#%s -> setFocusedTask",
-              window->appID.c_str(), window->taskID.c_str());
-        display->task->setFocusedTask(stoi(window->taskID));
+              window->appID.c_str(), task_id.c_str());
+        display->task->setFocusedTask(stoi(task_id));
         /* The card is showing a frozen frame and setFocusedTask is a no-op
          * for a task that is already top and resumed, so nothing here is
          * guaranteed to produce a frame. Ask for one, and let the next
@@ -701,7 +703,7 @@ xdg_toplevel_handle_configure(void *data, struct xdg_toplevel *,
          * straight from here. */
         if (display->width != old_width || display->height != old_height) {
             ALOGI("host resized %s#%s to %dx%d: display %dx%d -> %dx%d",
-                  window->appID.c_str(), window->taskID.c_str(), width, height,
+                  window->appID.c_str(), window->task().c_str(), width, height,
                   old_width, old_height, display->width, display->height);
             arm_resize_settle(display);
         }
@@ -716,28 +718,29 @@ xdg_toplevel_handle_close(void *data, struct xdg_toplevel *)
 {
     struct window *window = (struct window *)data;
     struct display *display = window->conn->dpy;
+    const std::string task_id = window->task();
 
     ALOGI("compositor closed toplevel task=%s app=%s",
-          window->taskID.c_str(), window->appID.c_str());
+          task_id.c_str(), window->appID.c_str());
 
     // simulate user input to restart idle timeout (TODO: find a better way)
     send_key_event(window->conn->dpy, 0, WL_KEYBOARD_KEY_STATE_PRESSED);
     send_key_event(window->conn->dpy, 0, WL_KEYBOARD_KEY_STATE_RELEASED);
 
     if (display->task != nullptr) {
-        if (window->taskID != "none") {
-            if (window->taskID == "0") {
+        if (task_id != "none") {
+            if (task_id == "0") {
                 property_set("waydroid.active_apps", "none");
                 display->task->removeAllVisibleRecentTasks();
             } else {
-                display->task->removeTask(stoi(window->taskID));
+                display->task->removeTask(stoi(task_id));
             }
         }
     }
 
     std::scoped_lock lock(window->conn->dpy->windowsMutex);
     std::string key;
-    if (window->taskID != "0" && window->taskID != "none") {
+    if (task_id != "0" && task_id != "none") {
         key = window->taskID;
         /* Two-phase close: the card is gone host-side, but the task entry
          * stays marked closing until WMS confirms with taskRemoved, so
@@ -3558,6 +3561,31 @@ void open_windows::add(const std::string& key, std::unique_ptr<window> window) {
         added = res.first->second.get();
     });
     take_pending_raise(display, added);
+}
+
+window *open_windows::move_to_task(const std::string& aid, const std::string& tid) {
+    auto it = std::find_if(windows.begin(), windows.end(), [&](const auto &entry){
+        const auto &window = entry.second;
+        return window->appID == aid && window->taskID != "0" && window->taskID != "none";
+    });
+    if (it == windows.end())
+        return nullptr;
+
+    auto node = windows.extract(it);
+    window *window = node.mapped().get();
+    ALOGI("window of %s moves from task %s to %s", aid.c_str(), window->taskID.c_str(), tid.c_str());
+    {
+        std::scoped_lock lock(window->task_mutex);
+        window->taskID = tid;
+    }
+    node.key() = tid;
+    windows.insert(std::move(node));
+    /* A snapshot was the old task's. What's attached stays on screen until
+     * the next layer replaces it, as for any reactivated window. */
+    window->snapshot_unavailable = false;
+    window->snapshot_file_attempts = 0;
+    take_pending_raise(window->conn->dpy, window);
+    return window;
 }
 
 void open_windows::clear_for_conn(const struct wl_conn *conn) {
