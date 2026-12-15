@@ -403,6 +403,7 @@ struct window {
 
     void minimize();
     void set_maximize(bool enabled);
+    void set_fullscreen();
     void set_title(const char *title);
     void set_app_id(std::string appID);
 

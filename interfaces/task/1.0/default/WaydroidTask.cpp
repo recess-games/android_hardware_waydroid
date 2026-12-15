@@ -27,17 +27,23 @@ namespace task {
 namespace V1_0 {
 namespace implementation {
 
+/* Recess: the task service talks to the Recess stand-in's task router, not to Android's
+ * activity_task. The router takes the codes in binder-interfaces/IActivityTaskManager.cpp as sent,
+ * calls Android's methods by name (so they keep working when Android renumbers them), and on
+ * removeTask stops the task's whole app. */
+static const char kTaskService[] = "recess.tasks";
+
 /* This service outlives system_server (framework soft-reboots restart
  * system_server but not vendor HALs), so a cached proxy can point at a dead
  * binder and every call silently vanishes. Re-resolve when that happens. */
 sp<IActivityTaskManager> WaydroidTask::getActivityTaskManager() {
     if (mActivityTaskManager != nullptr
         && !::android::IInterface::asBinder(mActivityTaskManager)->isBinderAlive()) {
-        ALOGW("activity_task binder died (system_server restart?), re-resolving");
+        ALOGW("%s binder died (system_server restart?), re-resolving", kTaskService);
         mActivityTaskManager = nullptr;
     }
     if (mActivityTaskManager == nullptr) {
-        sp<IBinder> binderTask = android::defaultServiceManager()->getService(android::String16("activity_task"));
+        sp<IBinder> binderTask = android::defaultServiceManager()->getService(android::String16(kTaskService));
         if (binderTask != nullptr)
             mActivityTaskManager = android::interface_cast<IActivityTaskManager>(binderTask);
     }
@@ -66,7 +72,7 @@ Return<void> WaydroidTask::setFocusedTask(uint32_t taskID) {
         if (!status.isOk())
             ALOGE("setFocusedTask(%u) failed: %s", taskID, status.toString8().c_str());
     } else {
-        ALOGE("setFocusedTask(%u): activity_task service unavailable", taskID);
+        ALOGE("setFocusedTask(%u): %s service unavailable", taskID, kTaskService);
     }
     return Void();
 }
@@ -81,7 +87,7 @@ Return<void> WaydroidTask::removeTask(uint32_t taskID) {
         else if (!ret)
             ALOGW("removeTask(%u): refused by ActivityTaskManager", taskID);
     } else {
-        ALOGE("removeTask(%u): activity_task service unavailable", taskID);
+        ALOGE("removeTask(%u): %s service unavailable", taskID, kTaskService);
     }
     return Void();
 }

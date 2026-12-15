@@ -917,6 +917,17 @@ void window::set_maximize(bool enabled) {
     }
 }
 
+/* Fullscreen on whichever output the compositor picks (null output). */
+void window::set_fullscreen() {
+    if (xdg_toplevel) {
+        xdg_toplevel_set_fullscreen(xdg_toplevel, nullptr);
+    } else {
+        assert(shell_surface);
+        wl_shell_surface_set_fullscreen(shell_surface, WL_SHELL_SURFACE_FULLSCREEN_METHOD_DEFAULT,
+                                        0, nullptr);
+    }
+}
+
 void window::set_title(const char* title) {
     if (xdg_toplevel) {
         xdg_toplevel_set_title(xdg_toplevel, title);
@@ -1098,8 +1109,13 @@ window::create(struct wl_conn *conn, bool use_subsurfaces, std::string appID, st
      * yet sent is missing from the creation params. qtmir snapshots app_id at
      * surface creation and ignores later changes, leaving the window
      * mislabeled under the generic "Waydroid" app. */
-    if (display->isMaximized || calibrating) {
+    /* Recess: a game window opens fullscreen, or as a plain window while the host has set
+     * recess.windowed (read for each new window, so it applies from the next launch). The
+     * calibrating window keeps maximize: its configure is how the display gets its size. */
+    if (calibrating) {
         window->set_maximize(true);
+    } else if (display->isMaximized && !property_get_bool("recess.windowed", false)) {
+        window->set_fullscreen();
     }
 
     wl_surface_commit(window->surface);

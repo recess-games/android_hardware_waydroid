@@ -78,6 +78,21 @@ int single_window_mode_base::cleanup_stale_windows(waydroid_hwc_composer_device_
             target_layer_tid = first_tid_layer->tid;
             target_layer_aid = first_tid_layer->aid;
         }
+    } else {
+        /* Recess: the framework tags a layer with its task only for a SurfaceView whose
+         * context is the Activity itself; games that draw through a wrapped context, plain
+         * View apps and dialogs carry no TID. The window shows SF's whole composite anyway,
+         * so give it to the task WMS reports as focused (windowsMutex is held). */
+        for (auto const& [tid, task] : pdev->display->tasks) {
+            if (!task.focused)
+                continue;
+            if (!task.appID.empty() && !task.closing
+                    && !is_blacklisted(pdev, task.appID, task.component)) {
+                target_layer_tid = tid;
+                target_layer_aid = task.appID;
+            }
+            break;
+        }
     }
 
     // Close leftover window from full-ui mode
